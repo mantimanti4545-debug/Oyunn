@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>Engelden Atla</title>
+<style>
+    body {
+        background:#1e1e1e;
+        color:white;
+        font-family:Arial;
+        text-align:center;
+    }
+    canvas {
+        background:black;
+        display:block;
+        margin:10px auto;
+        touch-action: manipulation;
+    }
+    input, button {
+        padding:8px;
+        font-size:16px;
+        margin:5px;
+    }
+    table {
+        margin:20px auto;
+        border-collapse:collapse;
+        width:300px;
+    }
+    th, td {
+        border:1px solid white;
+        padding:5px;
+    }
+</style>
+</head>
+<body>
+
+<h2>Engelden Atla</h2>
+
+<!-- BAŞLANGIÇ -->
+<div id="startScreen">
+    <p>Adını gir:</p>
+    <input id="playerName" placeholder="İsmin">
+    <br>
+    <button onclick="startGame(true)">Oyuna Başla</button>
+</div>
+
+<!-- OYUN -->
+<div id="gameScreen" style="display:none;">
+    <p>
+        Oyuncu: <b id="nameText"></b> |
+        Puan: <span id="score">0</span> |
+        Süre: <span id="time">50</span>
+    </p>
+    <canvas id="game" width="400" height="300"></canvas>
+    <p id="result"></p>
+    <button id="restartBtn" onclick="startGame(false)" style="display:none;">
+        🔄 Yeniden Başla
+    </button>
+</div>
+
+<h3>🏆 Skor Tablosu (Son 7 Gün)</h3>
+<table>
+<thead>
+<tr><th>Ad</th><th>Puan</th><th>Tarih</th></tr>
+</thead>
+<tbody id="scoreTable"></tbody>
+</table>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let playerName = "";
+let timer = null, obstacleInterval = null;
+let gameOver = false;
+let timeLeft = 50;
+let score = 0;
+
+const ground = 260;
+
+// TOP
+let ball = {
+    x: 80,
+    y: ground,
+    r: 10,
+    dy: 0,
+    jumping: false
+};
+
+const gravity = 0.6;
+const jumpPower = -10;
+
+// ENGELLER
+let obstacles = [];
+
+// BAŞLAT
+function startGame(firstTime){
+    if(firstTime){
+        playerName = document.getElementById("playerName").value.trim();
+        if(!playerName){ alert("Adını gir"); return; }
+        document.getElementById("startScreen").style.display="none";
+        document.getElementById("gameScreen").style.display="block";
+        document.getElementById("nameText").textContent = playerName;
+    }
+
+    clearInterval(timer);
+    clearInterval(obstacleInterval);
+
+    document.getElementById("restartBtn").style.display="none";
+    document.getElementById("result").textContent = "";
+    document.getElementById("score").textContent = 0;
+    document.getElementById("time").textContent = 50;
+
+    ball.y = ground;
+    ball.dy = 0;
+    ball.jumping = false;
+    obstacles = [];
+    score = 0;
+    timeLeft = 50;
+    gameOver = false;
+
+    timer = setInterval(countDown,1000);
+    obstacleInterval = setInterval(createObstacle,1500);
+    update();
+}
+
+// DOKUN / TIKLA / TUŞ
+canvas.addEventListener("click", jump);
+document.addEventListener("keydown", jump);
+
+function jump(){
+    if(!gameOver && !ball.jumping){
+        ball.dy = jumpPower;
+        ball.jumping = true;
+    }
+}
+
+// ENGEL
+function createObstacle(){
+    if(!gameOver){
+        obstacles.push({
+            x: canvas.width,
+            y: ground,
+            w: 25,
+            h: 40
+        });
+    }
+}
+
+// OYUN
+function update(){
+    if(gameOver) return;
+    ctx.clearRect(0,0,400,300);
+
+    // Zemin
+    ctx.fillStyle="#444";
+    ctx.fillRect(0, ground+ball.r, 400, 5);
+
+    // Fizik
+    ball.dy += gravity;
+    ball.y += ball.dy;
+
+    if(ball.y >= ground){
+        ball.y = ground;
+        ball.dy = 0;
+        ball.jumping = false;
+    }
+
+    // Top
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+    ctx.fillStyle="cyan";
+    ctx.fill();
+
+    // Engeller
+    obstacles.forEach((o,i)=>{
+        o.x -= 4;
+        ctx.fillStyle="red";
+        ctx.fillRect(o.x,o.y-o.h,o.w,o.h);
+
+        if(
+            ball.x + ball.r > o.x &&
+            ball.x - ball.r < o.x + o.w &&
+            ball.y + ball.r > o.y - o.h
+        ){
+            endGame("☠️ Engele Çarptın");
+        }
+
+        if(o.x + o.w < 0){
+            obstacles.splice(i,1);
+            score++;
+            document.getElementById("score").textContent = score;
+        }
+    });
+
+    requestAnimationFrame(update);
+}
+
+// SÜRE
+function countDown(){
+    if(gameOver) return;
+    timeLeft--;
+    document.getElementById("time").textContent = timeLeft;
+    if(timeLeft<=0) endGame("⏱️ Süre Doldu");
+}
+
+// BİTİŞ
+function endGame(msg){
+    if(gameOver) return;
+    gameOver = true;
+
+    clearInterval(timer);
+    clearInterval(obstacleInterval);
+
+    document.getElementById("result").textContent =
+        msg + " | Puan: " + score;
+    document.getElementById("restartBtn").style.display="inline-block";
+
+    saveScore();
+    loadScores();
+}
+
+// SKOR
+function saveScore(){
+    let scores = JSON.parse(localStorage.getItem("scores")) || [];
+    scores.push({name:playerName,score:score,date:Date.now()});
+    localStorage.setItem("scores",JSON.stringify(scores));
+}
+
+// TABLO (1 HAFTA)
+function loadScores(){
+    let scores = JSON.parse(localStorage.getItem("scores")) || [];
+    const week = 7*24*60*60*1000;
+    const now = Date.now();
+
+    scores = scores.filter(s=>now-s.date<week);
+    localStorage.setItem("scores",JSON.stringify(scores));
+
+    scores.sort((a,b)=>b.score-a.score);
+    const table=document.getElementById("scoreTable");
+    table.innerHTML="";
+
+    scores.forEach(s=>{
+        let tr=document.createElement("tr");
+        tr.innerHTML=`
+            <td>${s.name}</td>
+            <td>${s.score}</td>
+            <td>${new Date(s.date).toLocaleDateString()}</td>`;
+        table.appendChild(tr);
+    });
+}
+
+loadScores();
+</script>
+
+</body>
+</html>
